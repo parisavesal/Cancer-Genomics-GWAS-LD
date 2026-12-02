@@ -19,14 +19,16 @@ candidates <- c("data/snps_10.dat", "tutorial_2_data/snps_10.dat",
                 "snps_10.dat", "../tutorial_2_data/snps_10.dat")
 found <- candidates[file.exists(candidates)]
 if (length(found) == 0) {
-  stop("Cannot find snps_10.dat. Place it in 'data/' next to this script and set the working directory to the project folder.")
+  loaded <- data("for.exercise", package="snpStats", envir=environment())
+  cat("Using bundled snpStats simulated exercise data\n")
+  writeLines("snpStats::for.exercise (simulated study)", file.path(outdir,"data_source.txt"))
+} else {
+  input <- found[1]
+  cat("Loading:", normalizePath(input), "\n")
+  loaded <- load(input)
+  writeLines(paste("Local input:", basename(input)), file.path(outdir,"data_source.txt"))
 }
-input <- found[1]
-cat("Loading:", normalizePath(input), "\n")
-loaded <- load(input)
-cat("Loaded objects:", paste(loaded, collapse=", "), "\n")
-print(ls())
-stopifnot(all(c("snps.10", "subject.support", "snp.support") %in% loaded))
+stopifnot(all(c("snps.10","subject.support","snp.support") %in% ls()))
 
 # (1) DATA INSPECTION
 cat("\n=== DATA INSPECTION ===\n")
@@ -86,14 +88,15 @@ result <- data.frame(
   N=gwas_df$N,
   chi_squared_1df=gwas_df[["Chi.squared.1.df"]],
   p_value_1df=gwas_df[["P.1df"]],
-  p_value_stratified=gwas_strat[["P.1df"]],
+  p_value_stratified=gwas_strat[rownames(gwas_df), "P.1df"],
   stringsAsFactors=FALSE)
-valid <- is.finite(result$p_value_1df) & result$p_value_1df > 0
+valid <- is.finite(result$p_value_1df) & result$p_value_1df >= 0 & result$p_value_1df <= 1
 m <- sum(valid)  # Number of *actually valid* tests
+stopifnot(m > 0)
 alpha <- .05
 bonferroni_p <- alpha/m
 bonferroni_log <- -log10(bonferroni_p)
-result$minus_log10_p <- -log10(result$p_value_1df)
+result$minus_log10_p <- -log10(pmax(result$p_value_1df, .Machine$double.xmin))
 result$bonferroni_significant <- valid & result$p_value_1df < bonferroni_p
 write.csv(result, file.path(outdir,"gwas_results.csv"),row.names=FALSE)
 cat("Tested SNPs:", ncol(snps.filtered), "; valid tests:",m,"\n")
@@ -101,7 +104,7 @@ cat("Bonferroni alpha/m:",format(bonferroni_p, digits=8),"\n")
 cat("Bonferroni -log10(p) cutoff:",round(bonferroni_log,3),"\n")
 cat("Significant SNPs:",sum(result$bonferroni_significant),"\n")
 print(head(result[order(result$p_value_1df), ], 10))
-write.csv(result[order(result$p_value_1df), ][1:20, ],
+write.csv(head(result[order(result$p_value_1df), ], 20),
           file.path(outdir,"top20_gwas_snps.csv"),row.names=FALSE)
 
 # Standard Manhattan scatter: appropriate because these data contain only chr10.
@@ -206,4 +209,5 @@ for (code in c(1,2)) {
 }
 print(ld_summary)
 write.csv(ld_summary,file.path(outdir,"ld_summary.csv"),row.names=FALSE)
+writeLines(capture.output(sessionInfo()), file.path(outdir,"session_info.txt"))
 cat("\nALL DONE. Files saved in:",normalizePath(outdir),"\n")
