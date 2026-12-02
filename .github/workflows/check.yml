@@ -1,0 +1,35 @@
+name: R analysis checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Parse analysis source
+        run: Rscript -e 'invisible(parse(file="analysis.R"))'
+      - name: Install dependencies
+        run: Rscript -e 'install.packages(c("BiocManager","hexbin")); BiocManager::install("snpStats", ask=FALSE, update=FALSE)'
+      - name: Run bundled GWAS and LD analysis
+        run: Rscript analysis.R
+      - name: Check association and LD outputs
+        run: |
+          Rscript -e 'g <- read.csv("R_outputs/gwas_results.csv"); p <- g$p_value_1df[is.finite(g$p_value_1df)]; stopifnot(nrow(g)>0,length(p)>0,all(p>=0 & p<=1)); l <- read.csv("R_outputs/ld_summary.csv"); stopifnot(nrow(l)==4,all(l$n_pairs>0),all(l$median_all>=0 & l$median_all<=1),all(l$fraction_at_least_0_8>=0 & l$fraction_at_least_0_8<=1)); stopifnot(file.exists("R_outputs/session_info.txt"),file.exists("R_outputs/data_source.txt"))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gwas-ld-aggregate-results
+          path: |
+            R_outputs/*.pdf
+            R_outputs/top20_gwas_snps.csv
+            R_outputs/ld_summary.csv
+            R_outputs/session_info.txt
+            R_outputs/data_source.txt
